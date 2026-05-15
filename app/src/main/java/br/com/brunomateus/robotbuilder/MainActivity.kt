@@ -51,6 +51,8 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
     var isBuilding by remember { mutableStateOf(false) }
     var jobFailedId by remember { mutableStateOf("") }
     val activeJobs = remember { mutableStateMapOf<String, Job>() }
+    var selectedScenario by remember { mutableStateOf(ScenarioType.IDEAL) }
+    var expanded by remember { mutableStateOf(false) }
 
     val initialTasks = remember {
         listOf(
@@ -73,8 +75,9 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
 
     // Traduz o resultado da Coroutine para o Status da UI
     fun handleCompletion(id: String, e: Throwable?) {
+        if (e == null) return // Sucesso é tratado manualmente nos cenários
+
         val (status, msg) = when (e) {
-            null -> Status.COMPLETED to "✅ Finished!"
             is CancellationException -> {
                 val cause = e.cause
                 // Se o cancelamento foi provocado por erro em outra coroutine (Concorrência Estruturada)
@@ -84,9 +87,9 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
                     Status.CANCELLED to "❌ Cancelled"
                 }
             }
-            else -> Status.FAILED to "💥 Error: ${e?.message}"
+            else -> Status.FAILED to "💥 Error: ${e.message}"
         }
-        updateTask(id, status, if (status == Status.COMPLETED) 1f else 0f, msg)
+        updateTask(id, status, 0f, msg)
     }
 
     fun startConstruction() {
@@ -94,90 +97,26 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
         tasks = initialTasks
         activeJobs.clear()
 
-        scope.launch {
+        val update: UIUpdate = { id, status, progress, msg ->
+            updateTask(id, status, progress, msg)
+        }
+
+        val check: ErrorCheck = { id ->
+            if (jobFailedId == id) throw Exception("$id Error")
+        }
+
+        val onJobCreated: (String, Job) -> Unit = { id, job ->
+            activeJobs[id] = job
+            job.invokeOnCompletion { handleCompletion(id, it) }
+        }
+
+        val mainJob = scope.launch {
             try {
                 supervisorScope {
-                    coroutineScope {
-                        // --- 1. FUNDAÇÃO (TIJOLOS) ---
-                        val brickJob = launch(Dispatchers.Default) {
-                            perform(
-                                taskName = "laying bricks",
-                                onStatusUpdate = { updateTask("bricks", Status.RUNNING, msg = it) },
-                                onProgress = { progress ->
-                                    if (jobFailedId == "bricks") throw Exception("Bricks Error")
-                                    updateTask("bricks", Status.RUNNING, progress)
-                                }
-                            )
-                        }
-                        activeJobs["bricks"] = brickJob
-                        brickJob.invokeOnCompletion { handleCompletion("bricks", it) }
-
-                        // --- 2. FLUXO DAS JANELAS (Pedido -> Esperar Fundação -> Instalar) ---
-                        val windowsJob = launch(Dispatchers.IO) {
-                            // Fase A: Pedir janelas
-                            order(
-                                item = Product.WINDOWS,
-                                onStatusUpdate = { updateTask("order_w", Status.RUNNING, msg = it) },
-                                onProgress = { progress ->
-                                    if (jobFailedId == "order_w") throw Exception("Order Error")
-                                    updateTask("order_w", Status.RUNNING, progress)
-                                }
-                            )
-                            updateTask("order_w", Status.COMPLETED, 1f, "📦 Arrived!")
-
-                            // Fase B: Aguardar fundação (Ponto didático de sincronização)
-                            brickJob.join()
-
-                            // Fase C: Instalar janelas
-                            updateTask("install_w", Status.RUNNING, msg = "🛠️ Installing windows...")
-                            perform(
-                                taskName = "installing windows",
-                                onProgress = { progress ->
-                                    if (jobFailedId == "install_w") throw Exception("Install Error")
-                                    updateTask("install_w", Status.RUNNING, progress)
-                                }
-                            )
-                        }
-                        activeJobs["order_w"] = windowsJob
-                        windowsJob.invokeOnCompletion { 
-                            handleCompletion("order_w", it)
-                            // Se as janelas falharem ou forem canceladas, a instalação também para
-                            if (it != null) updateTask("install_w", Status.CANCELLED, msg = "Interrupted")
-                            else updateTask("install_w", Status.COMPLETED, 1f, "🏠 Installed!")
-                        }
-
-                        // --- 3. FLUXO DAS PORTAS (Pedido -> Esperar Fundação -> Instalar) ---
-                        val doorsJob = launch(Dispatchers.IO) {
-                            // Fase A: Pedir portas
-                            order(
-                                item = Product.DOORS,
-                                onStatusUpdate = { updateTask("order_d", Status.RUNNING, msg = it) },
-                                onProgress = { progress ->
-                                    if (jobFailedId == "order_d") throw Exception("Order Error")
-                                    updateTask("order_d", Status.RUNNING, progress)
-                                }
-                            )
-                            updateTask("order_d", Status.COMPLETED, 1f, "📦 Arrived!")
-
-                            // Fase B: Aguardar fundação
-                            brickJob.join()
-
-                            // Fase C: Instalar portas
-                            updateTask("install_d", Status.RUNNING, msg = "🛠️ Installing doors...")
-                            perform(
-                                taskName = "installing doors",
-                                onProgress = { progress ->
-                                    if (jobFailedId == "install_d") throw Exception("Install Error")
-                                    updateTask("install_d", Status.RUNNING, progress)
-                                }
-                            )
-                        }
-                        activeJobs["order_d"] = doorsJob
-                        doorsJob.invokeOnCompletion { 
-                            handleCompletion("order_d", it)
-                            if (it != null) updateTask("install_d", Status.CANCELLED, msg = "Interrupted")
-                            else updateTask("install_d", Status.COMPLETED, 1f, "🏠 Installed!")
-                        }
+                    when (selectedScenario) {
+                        ScenarioType.SEQUENCE -> runAllInSequence(update, check, onJobCreated)
+                        ScenarioType.PARALLEL_ORDERS -> runOrdersFirst(update, check, onJobCreated)
+                        ScenarioType.IDEAL -> runIdealScenario(update, check, onJobCreated)
                     }
                 }
             } catch (e: Exception) {
@@ -187,6 +126,7 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
                 jobFailedId = ""
             }
         }
+        activeJobs["main"] = mainJob
     }
 
     Column(modifier = modifier.padding(16.dp)) {
@@ -195,9 +135,31 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Robot Builder", style = MaterialTheme.typography.headlineMedium)
-                Text("Structured Concurrency Demo", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Box {
+                    TextButton(onClick = { expanded = true }, enabled = !isBuilding) {
+                        Text(selectedScenario.title)
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        ScenarioType.entries.forEach { scenario ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(scenario.title)
+                                        Text(scenario.description, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                },
+                                onClick = {
+                                    selectedScenario = scenario
+                                    tasks = initialTasks
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
             
             Button(onClick = { startConstruction() }, enabled = !isBuilding) {
