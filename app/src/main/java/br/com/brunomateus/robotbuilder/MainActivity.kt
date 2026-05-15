@@ -99,6 +99,7 @@ fun ConstructionDashboard(modifier: Modifier = Modifier) {
 
         val update: UIUpdate = { id, status, progress, msg ->
             updateTask(id, status, progress, msg)
+            Log.d("MainActivity", "$msg")
         }
 
         val check: ErrorCheck = { id ->

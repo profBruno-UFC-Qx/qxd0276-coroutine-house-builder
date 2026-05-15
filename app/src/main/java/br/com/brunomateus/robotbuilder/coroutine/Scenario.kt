@@ -23,54 +23,52 @@ suspend fun runAllInSequence(
 ) = coroutineScope {
     // 1. Janelas
     val windowsJob = launch {
-        order(
-            Product.WINDOWS,
-            { update("order_w", Status.RUNNING, 0f, it) },
-            { check("order_w"); update("order_w", Status.RUNNING, it, null) }
-        )
+        order(Product.WINDOWS) { status, progress, msg ->
+            check("order_w")
+            update("order_w", status, progress, msg)
+        }
     }
     onJobCreated("order_w", windowsJob)
     windowsJob.join()
-    update("order_w", Status.COMPLETED, 1f, "📦 Arrived")
 
     // 2. Portas
     val doorsJob = launch {
-        order(
-            Product.DOORS,
-            { update("order_d", Status.RUNNING, 0f, it) },
-            { check("order_d"); update("order_d", Status.RUNNING, it, null) }
-        )
+        order(Product.DOORS) { status, progress, msg ->
+            check("order_d")
+            update("order_d", status, progress, msg)
+        }
     }
     onJobCreated("order_d", doorsJob)
     doorsJob.join()
-    update("order_d", Status.COMPLETED, 1f, "📦 Arrived")
 
     // 3. Tijolos
     val bricksJob = launch {
-        perform(
-            "laying bricks",
-            { update("bricks", Status.RUNNING, 0f, it) },
-            { check("bricks"); update("bricks", Status.RUNNING, it, null) }
-        )
+        perform("laying bricks") { status, progress, msg ->
+            check("bricks")
+            update("bricks", status, progress, msg)
+        }
     }
     onJobCreated("bricks", bricksJob)
     bricksJob.join()
-    update("bricks", Status.COMPLETED, 1f, "✅ Ready")
 
     // 4. Instalações (sequenciais)
     val installWJob = launch {
-        perform("installing windows", {}, { check("install_w"); update("install_w", Status.RUNNING, it, null) })
+        perform("installing windows") { status, progress, msg ->
+            check("install_w")
+            update("install_w", status, progress, msg)
+        }
     }
     onJobCreated("install_w", installWJob)
     installWJob.join()
-    update("install_w", Status.COMPLETED, 1f, "🏠 Done")
     
     val installDJob = launch {
-        perform("installing doors", {}, { check("install_d"); update("install_d", Status.RUNNING, it, null) })
+        perform("installing doors") { status, progress, msg ->
+            check("install_d")
+            update("install_d", status, progress, msg)
+        }
     }
     onJobCreated("install_d", installDJob)
     installDJob.join()
-    update("install_d", Status.COMPLETED, 1f, "🏠 Done")
 }
 
 /**
@@ -83,38 +81,54 @@ suspend fun runOrdersFirst(
 ) = coroutineScope {
     // Dispara pedidos ao mesmo tempo usando async
     val winOrder = async {
-        order(Product.WINDOWS, { update("order_w", Status.RUNNING, 0f, it) }, { check("order_w"); update("order_w", Status.RUNNING, it, null) })
+        order(Product.WINDOWS) { status, progress, msg ->
+            check("order_w")
+            update("order_w", status, progress, msg)
+        }
     }
     onJobCreated("order_w", winOrder)
 
     val doorOrder = async {
-        order(Product.DOORS, { update("order_d", Status.RUNNING, 0f, it) }, { check("order_d"); update("order_d", Status.RUNNING, it, null) })
+        order(Product.DOORS) { status, progress, msg ->
+            check("order_d")
+            update("order_d", status, progress, msg)
+        }
     }
     onJobCreated("order_d", doorOrder)
 
     // Aguarda materiais chegarem
     winOrder.await()
-    update("order_w", Status.COMPLETED, 1f, "📦 Arrived")
     doorOrder.await()
-    update("order_d", Status.COMPLETED, 1f, "📦 Arrived")
 
     // Inicia fundação
     val bricksJob = launch {
-        perform("laying bricks", { update("bricks", Status.RUNNING, 0f, it) }, { check("bricks"); update("bricks", Status.RUNNING, it, null) })
+        perform("laying bricks") { status, progress, msg ->
+            check("bricks")
+            update("bricks", status, progress, msg)
+        }
     }
     onJobCreated("bricks", bricksJob)
     bricksJob.join()
-    update("bricks", Status.COMPLETED, 1f, "✅ Ready")
 
     // Instalações finais (paralelas)
-    val i1 = launch { perform("install windows", {}, { check("install_w"); update("install_w", Status.RUNNING, it, null) }) }
+    val i1 = launch {
+        perform("install windows") { status, progress, msg ->
+            check("install_w")
+            update("install_w", status, progress, msg)
+        }
+    }
     onJobCreated("install_w", i1)
 
-    val i2 = launch { perform("install doors", {}, { check("install_d"); update("install_d", Status.RUNNING, it, null) }) }
+    val i2 = launch {
+        perform("install doors") { status, progress, msg ->
+            check("install_d")
+            update("install_d", status, progress, msg)
+        }
+    }
     onJobCreated("install_d", i2)
     
-    i1.join(); update("install_w", Status.COMPLETED, 1f, "🏠 Done")
-    i2.join(); update("install_d", Status.COMPLETED, 1f, "🏠 Done")
+    i1.join()
+    i2.join()
 }
 
 /**
@@ -126,27 +140,37 @@ suspend fun runIdealScenario(
     onJobCreated: (String, Job) -> Unit
 ) = coroutineScope {
     val brickJob = launch {
-        perform("laying bricks", { update("bricks", Status.RUNNING, 0f, it) }, { check("bricks"); update("bricks", Status.RUNNING, it, null) })
-        update("bricks", Status.COMPLETED, 1f, "✅ Ready")
+        perform("laying bricks") { status, progress, msg ->
+            check("bricks")
+            update("bricks", status, progress, msg)
+        }
     }
     onJobCreated("bricks", brickJob)
 
     val wJob = launch {
-        order(Product.WINDOWS, { update("order_w", Status.RUNNING, 0f, it) }, { check("order_w"); update("order_w", Status.RUNNING, it, null) })
-        update("order_w", Status.COMPLETED, 1f, "📦 Arrived")
+        order(Product.WINDOWS) { status, progress, msg ->
+            check("order_w")
+            update("order_w", status, progress, msg)
+        }
         brickJob.join()
-        perform("installing windows", {}, { check("install_w"); update("install_w", Status.RUNNING, it, null) })
-        update("install_w", Status.COMPLETED, 1f, "🏠 Installed")
+        perform("installing windows") { status, progress, msg ->
+            check("install_w")
+            update("install_w", status, progress, msg)
+        }
     }
     onJobCreated("order_w", wJob)
     onJobCreated("install_w", wJob)
 
     val dJob = launch {
-        order(Product.DOORS, { update("order_d", Status.RUNNING, 0f, it) }, { check("order_d"); update("order_d", Status.RUNNING, it, null) })
-        update("order_d", Status.COMPLETED, 1f, "📦 Arrived")
+        order(Product.DOORS) { status, progress, msg ->
+            check("order_d")
+            update("order_d", status, progress, msg)
+        }
         brickJob.join()
-        perform("installing doors", {}, { check("install_d"); update("install_d", Status.RUNNING, it, null) })
-        update("install_d", Status.COMPLETED, 1f, "🏠 Installed")
+        perform("installing doors") { status, progress, msg ->
+            check("install_d")
+            update("install_d", status, progress, msg)
+        }
     }
     onJobCreated("order_d", dJob)
     onJobCreated("install_d", dJob)
