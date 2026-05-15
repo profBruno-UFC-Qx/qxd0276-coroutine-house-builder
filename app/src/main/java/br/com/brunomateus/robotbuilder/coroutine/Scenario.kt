@@ -8,74 +8,66 @@ typealias UIUpdate = (id: String, status: Status, progress: Float, msg: String?)
 typealias ErrorCheck = (id: String) -> Unit
 
 enum class ScenarioType(val title: String, val description: String) {
-    SEQUENCE("1. Tudo Sequencial", "Uma tarefa após a outra. Mostra como o tempo total é a soma de todos os atrasos."),
-    PARALLEL_ORDERS("2. Pedidos em Paralelo", "Materiais são pedidos juntos, mas a obra espera tudo chegar para começar os tijolos."),
-    IDEAL("3. Ideal (Estruturada)", "Concorrência Estruturada: Instalações começam assim que o material chega E a fundação está pronta.")
+    SEQUENCE(
+        "1. Tudo Sequencial",
+        "Uma tarefa após a outra. Mostra como o tempo total é a soma de todos os atrasos."
+    ),
+    PARALLEL_ORDERS(
+        "2. Pedidos em Paralelo",
+        "Materiais são pedidos juntos, mas a obra espera tudo chegar para começar os tijolos."
+    ),
+    IDEAL(
+        "3. Ideal (Estruturada)",
+        "Concorrência Estruturada: Instalações começam assim que o material chega E a fundação está pronta."
+    )
 }
 
 /**
  * Cenário 1: Rigorosamente sequencial.
  */
 suspend fun runAllInSequence(
-    update: UIUpdate, 
-    check: ErrorCheck, 
+    update: UIUpdate,
+    check: ErrorCheck,
     onJobCreated: (String, Job) -> Unit = { _, _ -> }
 ) = coroutineScope {
     // 1. Janelas
-    val windowsJob = launch {
-        order(Product.WINDOWS) { status, progress, msg ->
-            check("order_w")
-            update("order_w", status, progress, msg)
-        }
+    order(Product.WINDOWS) { status, progress, msg ->
+        check("order_w")
+        update("order_w", status, progress, msg)
     }
-    onJobCreated("order_w", windowsJob)
-    windowsJob.join()
 
     // 2. Portas
-    val doorsJob = launch {
-        order(Product.DOORS) { status, progress, msg ->
-            check("order_d")
-            update("order_d", status, progress, msg)
-        }
+    order(Product.DOORS) { status, progress, msg ->
+        check("order_d")
+        update("order_d", status, progress, msg)
     }
-    onJobCreated("order_d", doorsJob)
-    doorsJob.join()
 
     // 3. Tijolos
-    val bricksJob = launch {
-        perform("laying bricks") { status, progress, msg ->
-            check("bricks")
-            update("bricks", status, progress, msg)
-        }
+    perform("laying bricks") { status, progress, msg ->
+        check("bricks")
+        update("bricks", status, progress, msg)
     }
-    onJobCreated("bricks", bricksJob)
-    bricksJob.join()
+
 
     // 4. Instalações (sequenciais)
-    val installWJob = launch {
-        perform("installing windows") { status, progress, msg ->
-            check("install_w")
-            update("install_w", status, progress, msg)
-        }
+    perform("installing windows") { status, progress, msg ->
+        check("install_w")
+        update("install_w", status, progress, msg)
     }
-    onJobCreated("install_w", installWJob)
-    installWJob.join()
-    
-    val installDJob = launch {
-        perform("installing doors") { status, progress, msg ->
-            check("install_d")
-            update("install_d", status, progress, msg)
-        }
+
+
+    perform("installing doors") { status, progress, msg ->
+        check("install_d")
+        update("install_d", status, progress, msg)
     }
-    onJobCreated("install_d", installDJob)
-    installDJob.join()
+
 }
 
 /**
  * Cenário 2: Pedidos primeiro (paralelos), obra depois.
  */
 suspend fun runOrdersFirst(
-    update: UIUpdate, 
+    update: UIUpdate,
     check: ErrorCheck,
     onJobCreated: (String, Job) -> Unit = { _, _ -> }
 ) = coroutineScope {
@@ -126,7 +118,7 @@ suspend fun runOrdersFirst(
         }
     }
     onJobCreated("install_d", i2)
-    
+
     i1.join()
     i2.join()
 }
@@ -135,8 +127,8 @@ suspend fun runOrdersFirst(
  * Cenário 3: Otimizado (Cenário Ideal).
  */
 suspend fun runIdealScenario(
-    update: UIUpdate, 
-    check: ErrorCheck, 
+    update: UIUpdate,
+    check: ErrorCheck,
     onJobCreated: (String, Job) -> Unit
 ) = coroutineScope {
     val brickJob = launch {
