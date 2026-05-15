@@ -88,10 +88,6 @@ suspend fun runOrdersFirst(
     }
     onJobCreated("order_d", doorOrder)
 
-    // Aguarda materiais chegarem
-    winOrder.await()
-    doorOrder.await()
-
     // Inicia fundação
     val bricksJob = launch {
         perform("laying bricks") { status, progress, msg ->
@@ -104,6 +100,7 @@ suspend fun runOrdersFirst(
 
     // Instalações finais (paralelas)
     val i1 = launch {
+        winOrder.await()
         perform("install windows") { status, progress, msg ->
             check("install_w")
             update("install_w", status, progress, msg)
@@ -112,15 +109,13 @@ suspend fun runOrdersFirst(
     onJobCreated("install_w", i1)
 
     val i2 = launch {
+        doorOrder.await()
         perform("install doors") { status, progress, msg ->
             check("install_d")
             update("install_d", status, progress, msg)
         }
     }
     onJobCreated("install_d", i2)
-
-    i1.join()
-    i2.join()
 }
 
 /**
